@@ -678,7 +678,6 @@ with tab_prehled:
             filtr_df[col_autor] = ""
 
     # 2. Jediné správné zobrazení tabulky
-        # 2. Jediné správné zobrazení tabulky
     edited_df = st.data_editor(
         filtr_df,
         use_container_width=False,
@@ -704,87 +703,94 @@ with tab_prehled:
                 "🔍 Sledovat",
                 help="Zaškrtněte pro sledování závady do vyřešení",
                 default=False,
-                width=80,
+                width=35
             ),
             "ID": st.column_config.NumberColumn(
-                "ID",
-                format="%d",
-                width=35,
+                "ID", 
+                format="%d", 
+                width=35
             ),
             "Lokomotiva": st.column_config.Column(
-                "Lokomotiva",
-                width=60,
+                "Lokomotiva", 
+                width=60
             ),
             "Datum": st.column_config.DateColumn(
-                "Datum",
-                format="DD.MM.YYYY",
-                width=100,
+                "Datum", 
+                format="DD.MM.YYYY", 
+                width=100
             ),
             "Kategorie": st.column_config.SelectboxColumn(
-                "Kategorie",
-                options=KATEGORIE_LIST,
-                width=140,
+                "Kategorie", 
+                options=KATEGORIE_LIST, 
+                width=140
             ),
             "Popis závady": st.column_config.Column(
-                "Popis závady",
-                width=330,
+                "Popis závady", 
+                width=330
             ),
             "Poznámka": st.column_config.Column(
-                "Poznámka",
-                width=200,
+                "Poznámka", 
+                width=200
             ),
             "Fotka": st.column_config.LinkColumn(
-                "Fotka",
-                width=100,
+                "Fotka", 
+                width=100
             ),
             "Vytvořil": st.column_config.Column(
-                "Vytvořil",
-                width=90,
+                "Vytvořil", 
+                width=90
             ),
             "Upravil": st.column_config.Column(
-                "Upravil",
-                width=90,
+                "Upravil", 
+                width=90
             ),
         },
         key="editor_zavad",
     )
 
-    # Rozbalovací box pro zobrazení celého popisu vybrané závady
+    
+    # --- ZOBRAZENÍ CELÉHO POPISU ZÁVADY ---
     if not filtr_df.empty:
-        vybrane_exp_id = st.selectbox(
-            "Vyberte závadu pro zobrazení celého popisu:",
-            options=filtr_df["ID"].tolist(),
-            format_func=lambda x: (
-                f"ID {x} - {filtr_df[filtr_df['ID'] == x]['Lokomotiva'].values[0]} "
-                f"({str(filtr_df[filtr_df['ID'] == x]['Popis závady'].values[0])[:45]}...)"
-            ),
-            key="sb_expander_zavady",
-        )
+        st.markdown("### 📖 Celý popis závady")
 
-        radek_exp = filtr_df[filtr_df["ID"] == vybrane_exp_id].iloc[0]
-        nadpis_exp = f"📖 Celý popis závady – ID {radek_exp['ID']} ({radek_exp['Lokomotiva']})"
+        @st.dialog("📖 Podrobný popis závady", width="large")
+        def zobrazit_cely_popis(zavada_id):
+            radek = filtr_df[filtr_df["ID"] == zavada_id].iloc[0]
 
-        with st.expander(nadpis_exp, expanded=True):
-            st.markdown(f"**Kategorie:** {radek_exp['Kategorie']}")
-
-            if pd.notna(radek_exp.get("Datum")) and str(radek_exp.get("Datum")).strip():
-                datum_parsed = pd.to_datetime(
-                    radek_exp["Datum"], dayfirst=True, errors="coerce"
-                )
-                if pd.notna(datum_parsed):
-                    st.markdown(f"**Datum:** {datum_parsed.strftime('%d.%m.%Y')}")
+            st.markdown(f"**ID závady:** {radek['ID']}")
+            st.markdown(f"**Lokomotiva:** {radek['Lokomotiva']}")
+            st.markdown(f"**Kategorie:** {radek['Kategorie']}")
+            st.divider()
 
             st.markdown("**Popis závady:**")
-            st.write(str(radek_exp.get("Popis závady", "")))
+            st.write(
+                radek["Popis závady"]
+                if str(radek["Popis závady"]).strip()
+                else "Popis závady není vyplněn."
+            )
 
-            poznamka_exp = str(radek_exp.get("Poznámka", "")).strip()
-            if poznamka_exp:
+            if str(radek["Poznámka"]).strip():
+                st.divider()
                 st.markdown("**Poznámka:**")
-                st.write(poznamka_exp)
+                st.write(radek["Poznámka"])
 
-            fotka_exp = str(radek_exp.get("Fotka", "")).strip()
-            if fotka_exp.startswith("http"):
-                st.link_button("🔗 Otevřít fotku / video v novém okně", fotka_exp)
+        vyber_id = st.selectbox(
+            "Vyber závadu:",
+            options=filtr_df["ID"].tolist(),
+            format_func=lambda x: (
+                f"ID {x} – "
+                f"{filtr_df.loc[filtr_df['ID'] == x, 'Lokomotiva'].iloc[0]} – "
+                f"{str(filtr_df.loc[filtr_df['ID'] == x, 'Popis závady'].iloc[0])[:45]}..."
+            ),
+            key="vyber_cely_popis"
+        )
+
+        if st.button(
+            "📖 Zobrazit celý popis",
+            use_container_width=True,
+            key="btn_zobrazit_cely_popis"
+        ):
+            zobrazit_cely_popis(vyber_id)
 
 
     # --- Rychlý náhled / Otevření fotky pro iOS uživatele ---
