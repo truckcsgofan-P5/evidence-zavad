@@ -678,8 +678,79 @@ with tab_prehled:
             filtr_df[col_autor] = ""
 
     # 2. Jediné správné zobrazení tabulky
+        # 2. Jediné správné zobrazení tabulky
     edited_df = st.data_editor(
-        if not filtr_df.empty:
+        filtr_df,
+        use_container_width=False,
+        height=500,
+        num_rows="fixed",
+        # Sloupce ID, Vytvořil a Upravil jsou zamčené proti přepsání
+        disabled=True if not je_editor else ["ID", "Vytvořil", "Upravil"],
+        hide_index=True,
+        column_order=[
+            "Sledováno",  # 📌 Přidáno sem na začátek
+            "ID",
+            "Datum",
+            "Lokomotiva",
+            "Popis závady",
+            "Poznámka",
+            "Fotka",
+            "Kategorie",
+            "Vytvořil",
+            "Upravil",
+        ],
+        column_config={
+            "Sledováno": st.column_config.CheckboxColumn(
+                "🔍 Sledovat",
+                help="Zaškrtněte pro sledování závady do vyřešení",
+                default=False,
+                width=80,
+            ),
+            "ID": st.column_config.NumberColumn(
+                "ID",
+                format="%d",
+                width=35,
+            ),
+            "Lokomotiva": st.column_config.Column(
+                "Lokomotiva",
+                width=60,
+            ),
+            "Datum": st.column_config.DateColumn(
+                "Datum",
+                format="DD.MM.YYYY",
+                width=100,
+            ),
+            "Kategorie": st.column_config.SelectboxColumn(
+                "Kategorie",
+                options=KATEGORIE_LIST,
+                width=140,
+            ),
+            "Popis závady": st.column_config.Column(
+                "Popis závady",
+                width=330,
+            ),
+            "Poznámka": st.column_config.Column(
+                "Poznámka",
+                width=200,
+            ),
+            "Fotka": st.column_config.LinkColumn(
+                "Fotka",
+                width=100,
+            ),
+            "Vytvořil": st.column_config.Column(
+                "Vytvořil",
+                width=90,
+            ),
+            "Upravil": st.column_config.Column(
+                "Upravil",
+                width=90,
+            ),
+        },
+        key="editor_zavad",
+    )
+
+    # Rozbalovací box pro zobrazení celého popisu vybrané závady
+    if not filtr_df.empty:
         vybrane_exp_id = st.selectbox(
             "Vyberte závadu pro zobrazení celého popisu:",
             options=filtr_df["ID"].tolist(),
@@ -715,74 +786,6 @@ with tab_prehled:
             if fotka_exp.startswith("http"):
                 st.link_button("🔗 Otevřít fotku / video v novém okně", fotka_exp)
 
-        filtr_df,
-        use_container_width=False,
-        height=500,
-        num_rows="fixed",
-        # Sloupce ID, Vytvořil a Upravil jsou zamčené proti přepsání
-        disabled=True if not je_editor else ["ID", "Vytvořil", "Upravil"],
-        hide_index=True,
-        column_order=[
-            "Sledováno",  # 📌 Přidáno sem na začátek
-            "ID",
-            "Datum",
-            "Lokomotiva",
-            "Popis závady",
-            "Poznámka",
-            "Fotka",
-            "Kategorie",
-            "Vytvořil",
-            "Upravil",
-        ],
-        column_config={
-            "Sledováno": st.column_config.CheckboxColumn(
-                "🔍 Sledovat",
-                help="Zaškrtněte pro sledování závady do vyřešení",
-                default=False,
-                width=35
-            ),
-            "ID": st.column_config.NumberColumn(
-                "ID", 
-                format="%d", 
-                width=35
-            ),
-            "Lokomotiva": st.column_config.Column(
-                "Lokomotiva", 
-                width=60
-            ),
-            "Datum": st.column_config.DateColumn(
-                "Datum", 
-                format="DD.MM.YYYY", 
-                width=100
-            ),
-            "Kategorie": st.column_config.SelectboxColumn(
-                "Kategorie", 
-                options=KATEGORIE_LIST, 
-                width=140
-            ),
-            "Popis závady": st.column_config.Column(
-                "Popis závady", 
-                width=330
-            ),
-            "Poznámka": st.column_config.Column(
-                "Poznámka", 
-                width=200
-            ),
-            "Fotka": st.column_config.LinkColumn(
-                "Fotka", 
-                width=100
-            ),
-            "Vytvořil": st.column_config.Column(
-                "Vytvořil", 
-                width=90
-            ),
-            "Upravil": st.column_config.Column(
-                "Upravil", 
-                width=90
-            ),
-        },
-        key="editor_zavad",
-    )
 
     # --- Rychlý náhled / Otevření fotky pro iOS uživatele ---
     df_s_fotkou = filtr_df[filtr_df["Fotka"].str.startswith("http", na=False)]
