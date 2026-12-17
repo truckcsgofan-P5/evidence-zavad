@@ -749,48 +749,73 @@ with tab_prehled:
     )
 
     
-    # --- ZOBRAZENÍ CELÉHO POPISU ZÁVADY ---
-    if not filtr_df.empty:
-        st.markdown("### 📖 Celý popis závady")
+    # ==================================================
+    # 📖 DETAIL ZÁVADY – TLAČÍTKO U KAŽDÉHO ZÁZNAMU
+    # ==================================================
 
-        @st.dialog("📖 Podrobný popis závady", width="large")
-        def zobrazit_cely_popis(zavada_id):
-            radek = filtr_df[filtr_df["ID"] == zavada_id].iloc[0]
+    @st.dialog("📖 Detail závady", width="large")
+    def otevrit_detail_zavady(zavada_id):
+        radek = filtr_df[filtr_df["ID"] == zavada_id].iloc[0]
 
-            st.markdown(f"**ID závady:** {radek['ID']}")
-            st.markdown(f"**Lokomotiva:** {radek['Lokomotiva']}")
-            st.markdown(f"**Kategorie:** {radek['Kategorie']}")
-            st.divider()
+        st.markdown(f"### Lokomotiva {radek['Lokomotiva']}")
+        st.write(f"**ID závady:** {radek['ID']}")
+        st.write(f"**Datum:** {radek['Datum']}")
+        st.write(f"**Kategorie:** {radek['Kategorie']}")
 
-            st.markdown("**Popis závady:**")
-            st.write(
-                radek["Popis závady"]
-                if str(radek["Popis závady"]).strip()
-                else "Popis závady není vyplněn."
-            )
+        st.divider()
 
-            if str(radek["Poznámka"]).strip():
-                st.divider()
-                st.markdown("**Poznámka:**")
-                st.write(radek["Poznámka"])
-
-        vyber_id = st.selectbox(
-            "Vyber závadu:",
-            options=filtr_df["ID"].tolist(),
-            format_func=lambda x: (
-                f"ID {x} – "
-                f"{filtr_df.loc[filtr_df['ID'] == x, 'Lokomotiva'].iloc[0]} – "
-                f"{str(filtr_df.loc[filtr_df['ID'] == x, 'Popis závady'].iloc[0])[:45]}..."
-            ),
-            key="vyber_cely_popis"
+        st.markdown("### 📝 Celý popis závady")
+        st.write(
+            radek["Popis závady"]
+            if str(radek["Popis závady"]).strip()
+            else "Popis závady není vyplněn."
         )
 
-        if st.button(
-            "📖 Zobrazit celý popis",
-            use_container_width=True,
-            key="btn_zobrazit_cely_popis"
-        ):
-            zobrazit_cely_popis(vyber_id)
+        st.divider()
+
+        st.markdown("### 📌 Poznámka")
+        st.write(
+            radek["Poznámka"]
+            if str(radek["Poznámka"]).strip()
+            else "Bez poznámky."
+        )
+
+        if str(radek["Fotka"]).startswith("http"):
+            st.divider()
+            st.markdown("### 🖼️ Fotodokumentace")
+            st.link_button(
+                "🔗 Otevřít fotografii / video",
+                radek["Fotka"]
+            )
+
+    if not filtr_df.empty:
+        st.markdown("### 📖 Detail jednotlivých závad")
+
+        # Hlavička přehledu
+        hlavicka = st.columns([0.6, 1, 3.5, 1])
+        hlavicka[0].markdown("**ID**")
+        hlavicka[1].markdown("**Lokomotiva**")
+        hlavicka[2].markdown("**Popis závady**")
+        hlavicka[3].markdown("**Detail**")
+
+        # Jednotlivé řádky
+        for _, radek in filtr_df.iterrows():
+            sloupce = st.columns([0.6, 1, 3.5, 1])
+
+            sloupce[0].write(str(radek["ID"]))
+            sloupce[1].write(str(radek["Lokomotiva"]))
+
+            popis = str(radek["Popis závady"])
+            nahled = popis[:65] + ("..." if len(popis) > 65 else "")
+            sloupce[2].write(nahled)
+
+            if sloupce[3].button(
+                "📖 Detail",
+                key=f"detail_zavady_{radek['ID']}",
+                use_container_width=True
+            ):
+                otevrit_detail_zavady(radek["ID"])
+
 
 
     # --- Rychlý náhled / Otevření fotky pro iOS uživatele ---
