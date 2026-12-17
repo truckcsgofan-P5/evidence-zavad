@@ -679,6 +679,42 @@ with tab_prehled:
 
     # 2. Jediné správné zobrazení tabulky
     edited_df = st.data_editor(
+        if not filtr_df.empty:
+        vybrane_exp_id = st.selectbox(
+            "Vyberte závadu pro zobrazení celého popisu:",
+            options=filtr_df["ID"].tolist(),
+            format_func=lambda x: (
+                f"ID {x} - {filtr_df[filtr_df['ID'] == x]['Lokomotiva'].values[0]} "
+                f"({str(filtr_df[filtr_df['ID'] == x]['Popis závady'].values[0])[:45]}...)"
+            ),
+            key="sb_expander_zavady",
+        )
+
+        radek_exp = filtr_df[filtr_df["ID"] == vybrane_exp_id].iloc[0]
+        nadpis_exp = f"📖 Celý popis závady – ID {radek_exp['ID']} ({radek_exp['Lokomotiva']})"
+
+        with st.expander(nadpis_exp, expanded=True):
+            st.markdown(f"**Kategorie:** {radek_exp['Kategorie']}")
+
+            if pd.notna(radek_exp.get("Datum")) and str(radek_exp.get("Datum")).strip():
+                datum_parsed = pd.to_datetime(
+                    radek_exp["Datum"], dayfirst=True, errors="coerce"
+                )
+                if pd.notna(datum_parsed):
+                    st.markdown(f"**Datum:** {datum_parsed.strftime('%d.%m.%Y')}")
+
+            st.markdown("**Popis závady:**")
+            st.write(str(radek_exp.get("Popis závady", "")))
+
+            poznamka_exp = str(radek_exp.get("Poznámka", "")).strip()
+            if poznamka_exp:
+                st.markdown("**Poznámka:**")
+                st.write(poznamka_exp)
+
+            fotka_exp = str(radek_exp.get("Fotka", "")).strip()
+            if fotka_exp.startswith("http"):
+                st.link_button("🔗 Otevřít fotku / video v novém okně", fotka_exp)
+
         filtr_df,
         use_container_width=False,
         height=500,
