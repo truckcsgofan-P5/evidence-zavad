@@ -15,6 +15,7 @@ import streamlit as st
 from github import Github, GithubException
 from streamlit_cookies_controller import CookieController
 from streamlit_pdf_viewer import pdf_viewer
+from st_aggrid import AgGrid, GridOptionsBuilder, GridUpdateMode, DataReturnMode, JsCode
 from zoneinfo import ZoneInfo  # Import pro české časové pásmo
 
 # --- TOTO DEJTE ÚPLNĚ NA ZAČÁTEK SOUBORU (před vytváření tabů) ---
@@ -677,76 +678,109 @@ with tab_prehled:
         if col_autor not in filtr_df.columns:
             filtr_df[col_autor] = ""
 
-    # 2. Jediné správné zobrazení tabulky
-    edited_df = st.data_editor(
-        filtr_df,
-        use_container_width=False,
+    # 2. Hlavní tabulka přes AgGrid – sloupec Detail otevře modální okno.
+    # Pomocný sloupec Detail je pouze zobrazovací; do databáze se neukládá.
+    tabulka_ag = filtr_df.copy()
+    tabulka_ag["Detail"] = "Detail"
+
+    detail_renderer = JsCode("""
+        class DetailButtonRenderer {
+            init(params) {
+                this.eGui = document.createElement('span');
+                this.eGui.innerText = 'Detail';
+                this.eGui.style.color = '#2563eb';
+                this.eGui.style.textDecoration = 'underline';
+                this.eGui.style.cursor = 'pointer';
+                this.eGui.style.fontWeight = '600';
+                this.eGui.title = 'Otevřít detail závady';
+                this.eGui.addEventListener('click', (event) => {
+                    event.stopPropagation();
+                    // Opakované kliknutí na stejný řádek nejprve zruší výběr,
+                    // další kliknutí tak může znovu otevřít detail.
+                    params.node.setSelected(!params.node.isSelected(), true);
+                });
+            }
+            getGui() { return this.eGui; }
+        }
+    """)
+
+    gb = GridOptionsBuilder.from_dataframe(tabulka_ag)
+    gb.configure_default_column(resizable=True, sortable=True, filter=True)
+    gb.configure_column("Detail", header_name="Detail", editable=False,
+                        sortable=False, filter=False, width=95,
+                        cellRenderer=detail_renderer, pinned="right")
+    gb.configure_column("Sledováno", header_name="🔍 Sledovat", editable=je_editor,
+                        width=105, cellDataType="boolean")
+    gb.configure_column("ID", editable=False, width=75)
+    gb.configure_column("Vytvořil", editable=False, width=115)
+    gb.configure_column("Upravil", editable=False, width=115)
+    gb.configure_column("Datum", editable=je_editor, width=120)
+    gb.configure_column("Lokomotiva", editable=je_editor, width=120)
+    gb.configure_column("Popis závady", editable=je_editor, width=330, wrapText=True, autoHeight=True)
+    gb.configure_column("Poznámka", editable=je_editor, width=220, wrapText=True, autoHeight=True)
+    gb.configure_column("Fotka", editable=je_editor, width=130)
+    gb.configure_column("Kategorie", editable=je_editor, width=160)
+    gb.configure_selection(selection_mode="single", use_checkbox=False)
+    gb.configure_grid_options(domLayout="normal", rowHeight=42, suppressRowClickSelection=True)
+
+    grid_response = AgGrid(
+        tabulka_ag,
+        gridOptions=gb.build(),
         height=500,
-        num_rows="fixed",
-        # Sloupce ID, Vytvořil a Upravil jsou zamčené proti přepsání
-        disabled=True if not je_editor else ["ID", "Vytvořil", "Upravil"],
-        hide_index=True,
-        column_order=[
-            "Sledováno",  # 📌 Přidáno sem na začátek
-            "ID",
-            "Datum",
-            "Lokomotiva",
-            "Popis závady",
-            "Poznámka",
-            "Fotka",
-            "Kategorie",
-            "Vytvořil",
-            "Upravil",
-        ],
-        column_config={
-            "Sledováno": st.column_config.CheckboxColumn(
-                "🔍 Sledovat",
-                help="Zaškrtněte pro sledování závady do vyřešení",
-                default=False,
-                width=35
-            ),
-            "ID": st.column_config.NumberColumn(
-                "ID", 
-                format="%d", 
-                width=35
-            ),
-            "Lokomotiva": st.column_config.Column(
-                "Lokomotiva", 
-                width=60
-            ),
-            "Datum": st.column_config.DateColumn(
-                "Datum", 
-                format="DD.MM.YYYY", 
-                width=100
-            ),
-            "Kategorie": st.column_config.SelectboxColumn(
-                "Kategorie", 
-                options=KATEGORIE_LIST, 
-                width=140
-            ),
-            "Popis závady": st.column_config.Column(
-                "Popis závady", 
-                width=330
-            ),
-            "Poznámka": st.column_config.Column(
-                "Poznámka", 
-                width=200
-            ),
-            "Fotka": st.column_config.LinkColumn(
-                "Fotka", 
-                width=100
-            ),
-            "Vytvořil": st.column_config.Column(
-                "Vytvořil", 
-                width=90
-            ),
-            "Upravil": st.column_config.Column(
-                "Upravil", 
-                width=90
-            ),
-        },
-        key="editor_zavad",
+        width="100%",
+        data_return_mode=DataReturnMode.AS_INPUT,
+        update_mode=GridUpdateMode.VALUE_CHANGED | GridUpdateMode.SELECTION_CHANGED,
+        allow_unsafe_jscode=True,
+        fit_columns_on_grid_load=False,
+        key="aggrid_zavad",
+        reload_data=False,
     )
+
+    edited_df = grid_response["data"]
+    vybrane_radky = grid_response.get("selected_rows")
+    if isinstance(vybrane_radky, pd.DataFrame):
+        vybrane_radky = vybrane_radky.to_dict("records")
+    if vybrane_radky is not None and len(vybrane_radky) > 0:
+        vybrany_detail_id = vybrane_radky[0].get("ID")
+        if pd.notna(vybrany_detail_id):
+            vybrany_detail_id = int(vybrany_detail_id)
+            if st.session_state.get("detail_zobrazeny_id") != vybrany_detail_id:
+                st.session_state["detail_zavady_id"] = vybrany_detail_id
+    else:
+        st.session_state["detail_zobrazeny_id"] = None
+
+    # Modální okno s úplným detailem vybrané závady.
+    @st.dialog("📋 Detail závady", width="large")
+    def zobrazit_detail_zavady(zavada):
+        datum_detail = pd.to_datetime(zavada.get("Datum"), errors="coerce", dayfirst=True)
+        datum_text = datum_detail.strftime("%d.%m.%Y") if pd.notna(datum_detail) else "Neuvedeno"
+        st.markdown(f"**ID závady:** {zavada.get('ID', '')}")
+        st.markdown(f"**Lokomotiva:** {zavada.get('Lokomotiva', '')}")
+        st.markdown(f"**Datum:** {datum_text}")
+        st.markdown(f"**Kategorie:** {zavada.get('Kategorie', '')}")
+        st.markdown("**Popis závady**")
+        st.write(zavada.get("Popis závady", "") or "Bez popisu")
+        st.markdown("**Poznámka**")
+        st.write(zavada.get("Poznámka", "") or "Bez poznámky")
+        st.markdown(f"**Sledováno:** {'Ano' if bool(zavada.get('Sledováno', False)) else 'Ne'}")
+        st.markdown(f"**Vytvořil:** {zavada.get('Vytvořil', '') or 'Neuvedeno'}")
+        st.markdown(f"**Upravil:** {zavada.get('Upravil', '') or 'Neuvedeno'}")
+        url_detail_fotky = str(zavada.get("Fotka", "") or "").strip()
+        if url_detail_fotky.startswith("http"):
+            st.markdown("**Fotografie / video**")
+            st.link_button("🔗 Otevřít fotografii / video", url_detail_fotky)
+            if any(ext in url_detail_fotky.lower() for ext in [".jpg", ".jpeg", ".png", "imgbb"]):
+                st.image(url_detail_fotky, use_container_width=True)
+        else:
+            st.caption("K závadě není přiložena fotografie ani video.")
+
+    detail_id = st.session_state.get("detail_zavady_id")
+    if detail_id is not None:
+        detail_match = df[df["ID"] == detail_id]
+        if not detail_match.empty:
+            st.session_state["detail_zobrazeny_id"] = detail_id
+            zobrazit_detail_zavady(detail_match.iloc[0].to_dict())
+        st.session_state["detail_zavady_id"] = None
 
     # --- Rychlý náhled / Otevření fotky pro iOS uživatele ---
     df_s_fotkou = filtr_df[filtr_df["Fotka"].str.startswith("http", na=False)]
@@ -785,6 +819,7 @@ with tab_prehled:
                 df["Upravil"] = df["Upravil"].astype(object)
 
             for idx, row in edited_df.iterrows():
+                # Pomocný sloupec Detail je pouze tlačítko a nikdy se neukládá.
                 main_idx = df[df["ID"] == row["ID"]].index
                 if not main_idx.empty:
                     i = main_idx[0]
