@@ -693,7 +693,20 @@ with tab_prehled:
     if mobilni_zarizeni:
         st.caption("📱 Mobilní zobrazení – závady jsou v kartách. Rozbalením lze upravit všechny údaje.")
         edited_df = tabulka_ag.copy()
-        for _, mobile_row in tabulka_ag.iterrows():
+
+        # Stránkování pouze pro mobilní karty; desktopová AgGrid tabulka zůstává beze změny.
+        mobile_page_size = 20
+        mobile_page_key = "prehled_zavad_mobilni_stranka"
+        mobile_total = len(tabulka_ag)
+        mobile_page_count = max(1, (mobile_total + mobile_page_size - 1) // mobile_page_size)
+        mobile_page = int(st.session_state.get(mobile_page_key, 0))
+        mobile_page = min(max(mobile_page, 0), mobile_page_count - 1)
+        st.session_state[mobile_page_key] = mobile_page
+        mobile_start = mobile_page * mobile_page_size
+        mobile_end = min(mobile_start + mobile_page_size, mobile_total)
+        mobile_page_df = tabulka_ag.iloc[mobile_start:mobile_end]
+
+        for _, mobile_row in mobile_page_df.iterrows():
             rid = int(mobile_row["ID"]) if pd.notna(mobile_row.get("ID")) else None
             rid_key = str(rid) if rid is not None else str(_)
             popis = str(mobile_row.get("Popis závady", "") or "")
@@ -747,6 +760,22 @@ with tab_prehled:
                         st.write(f"**Popis:** {popis}")
                         st.write(f"**Poznámka:** {mobile_row.get('Poznámka', '')}")
                         st.write(f"**Fotka / video:** {mobile_row.get('Fotka', '')}")
+
+        # Navigace mezi stránkami mobilních karet (20 závad na stránku).
+        if mobile_page_count > 1:
+            nav_prev, nav_info, nav_next = st.columns([1, 2, 1])
+            with nav_prev:
+                if st.button("⬅️ Předchozí", key="mobile_prev_page", disabled=(mobile_page == 0), use_container_width=True):
+                    st.session_state[mobile_page_key] = mobile_page - 1
+                    st.rerun()
+            with nav_info:
+                st.markdown(
+                    f"**Stránka {mobile_page + 1} z {mobile_page_count}**  \nZávady {mobile_start + 1}–{mobile_end} z {mobile_total}"
+                )
+            with nav_next:
+                if st.button("Další ➡️", key="mobile_next_page", disabled=(mobile_page >= mobile_page_count - 1), use_container_width=True):
+                    st.session_state[mobile_page_key] = mobile_page + 1
+                    st.rerun()
 
         # Sloupec Detail je pouze prezentační a nesmí vstoupit do ukládání.
         edited_df = edited_df.drop(columns=["Detail"], errors="ignore")
