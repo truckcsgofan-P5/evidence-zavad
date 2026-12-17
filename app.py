@@ -678,7 +678,7 @@ with tab_prehled:
             filtr_df[col_autor] = ""
 
     # 2. Jediné správné zobrazení tabulky
-    edited_df = st.data_editor(
+        event = st.data_editor(
         filtr_df,
         use_container_width=False,
         height=500,
@@ -686,6 +686,8 @@ with tab_prehled:
         # Sloupce ID, Vytvořil a Upravil jsou zamčené proti přepsání
         disabled=True if not je_editor else ["ID", "Vytvořil", "Upravil"],
         hide_index=True,
+        on_select="rerun",
+        selection_mode="single-row",
         column_order=[
             "Sledováno",  # 📌 Přidáno sem na začátek
             "ID",
@@ -703,50 +705,64 @@ with tab_prehled:
                 "🔍 Sledovat",
                 help="Zaškrtněte pro sledování závady do vyřešení",
                 default=False,
-                width=35
+                width=35,
             ),
             "ID": st.column_config.NumberColumn(
-                "ID", 
-                format="%d", 
-                width=35
+                "ID",
+                format="%d",
+                width=35,
             ),
             "Lokomotiva": st.column_config.Column(
-                "Lokomotiva", 
-                width=60
+                "Lokomotiva",
+                width=60,
             ),
             "Datum": st.column_config.DateColumn(
-                "Datum", 
-                format="DD.MM.YYYY", 
-                width=100
+                "Datum",
+                format="DD.MM.YYYY",
+                width=100,
             ),
             "Kategorie": st.column_config.SelectboxColumn(
-                "Kategorie", 
-                options=KATEGORIE_LIST, 
-                width=140
+                "Kategorie",
+                options=KATEGORIE_LIST,
+                width=140,
             ),
             "Popis závady": st.column_config.Column(
-                "Popis závady", 
-                width=330
+                "Popis závady",
+                width=330,
             ),
             "Poznámka": st.column_config.Column(
-                "Poznámka", 
-                width=200
+                "Poznámka",
+                width=200,
             ),
             "Fotka": st.column_config.LinkColumn(
-                "Fotka", 
-                width=100
+                "Fotka",
+                width=100,
             ),
             "Vytvořil": st.column_config.Column(
-                "Vytvořil", 
-                width=90
+                "Vytvořil",
+                width=90,
             ),
             "Upravil": st.column_config.Column(
-                "Upravil", 
-                width=90
+                "Upravil",
+                width=90,
             ),
         },
         key="editor_zavad",
     )
+
+    # Získání upraveného DataFrame z eventu (při zapnutém on_select vrací event.data)
+    edited_df = event.data if hasattr(event, "data") else filtr_df
+
+    vybrane_radky = event.selection.rows if hasattr(event, "selection") else []
+    if vybrane_radky:
+        idx_vyberu = vybrane_radky[0]
+        radek = filtr_df.iloc[idx_vyberu]
+        zavada_klic = f"{radek['ID']}_{idx_vyberu}"
+
+        if st.session_state.get("posledni_dialog_zavada") != zavada_klic:
+            st.session_state["posledni_dialog_zavada"] = zavada_klic
+            zobraz_detail_zavady(radek)
+
 
     # --- Rychlý náhled / Otevření fotky pro iOS uživatele ---
     df_s_fotkou = filtr_df[filtr_df["Fotka"].str.startswith("http", na=False)]
