@@ -678,76 +678,141 @@ with tab_prehled:
         if col_autor not in filtr_df.columns:
             filtr_df[col_autor] = ""
 
-    # 2. Hlavní tabulka přes AgGrid – sloupec Detail otevře modální okno.
-    # Pomocný sloupec Detail je pouze zobrazovací; do databáze se neukládá.
+    # 2. Responzivní přehled: desktop = AgGrid, mobil = karty s plnou editací.
+    # Rozpoznání mobilního zařízení podle User-Agent hlavičky.
+    try:
+        user_agent = str(st.context.headers.get("User-Agent", "")).lower()
+    except Exception:
+        user_agent = ""
+    mobilni_zarizeni = any(token in user_agent for token in ["android", "iphone", "ipad", "ipod", "mobile"])
+
     tabulka_ag = filtr_df.copy()
     tabulka_ag["Detail"] = "Detail"
+    vybrany_detail_id = None
 
-    detail_renderer = JsCode("""
-        class DetailButtonRenderer {
-            init(params) {
-                this.eGui = document.createElement('span');
-                this.eGui.innerText = 'Detail';
-                this.eGui.style.color = '#2563eb';
-                this.eGui.style.textDecoration = 'underline';
-                this.eGui.style.cursor = 'pointer';
-                this.eGui.style.fontWeight = '600';
-                this.eGui.title = 'Otevřít detail závady';
-                this.eGui.addEventListener('click', (event) => {
-                    event.stopPropagation();
-                    // Opakované kliknutí na stejný řádek nejprve zruší výběr,
-                    // další kliknutí tak může znovu otevřít detail.
-                    params.node.setSelected(!params.node.isSelected(), true);
-                });
-            }
-            getGui() { return this.eGui; }
-        }
-    """)
+    if mobilni_zarizeni:
+        st.caption("📱 Mobilní zobrazení – závady jsou v kartách. Rozbalením lze upravit všechny údaje.")
+        edited_df = tabulka_ag.copy()
+        for _, mobile_row in tabulka_ag.iterrows():
+            rid = int(mobile_row["ID"]) if pd.notna(mobile_row.get("ID")) else None
+            rid_key = str(rid) if rid is not None else str(_)
+            popis = str(mobile_row.get("Popis závady", "") or "")
+            loko = str(mobile_row.get("Lokomotiva", "") or "")
+            kat = str(mobile_row.get("Kategorie", "") or "")
+            titulek = f"🚆 {loko}  |  ID {rid if rid is not None else '-'}"
+            with st.container(border=True):
+                st.markdown(f"**{titulek}**")
+                st.caption(f"{mobile_row.get('Datum', '')} · {kat}")
+                st.write(popis[:180] + ("…" if len(popis) > 180 else ""))
+                c_detail, c_track = st.columns([1, 1])
+                with c_detail:
+                    if st.button("📋 Detail", key=f"mobile_detail_{rid_key}", use_container_width=True):
+                        vybrany_detail_id = rid
+                        st.session_state["detail_zavady_id"] = rid
+                with c_track:
+                    sled = bool(mobile_row.get("Sledováno", False))
+                    st.write("🔍 Sledováno" if sled else "— Nesledováno")
 
-    gb = GridOptionsBuilder.from_dataframe(tabulka_ag)
-    gb.configure_default_column(resizable=True, sortable=True, filter=True)
-    gb.configure_column("Detail", header_name="Detail", editable=False,
-                        sortable=False, filter=False, width=95,
-                        cellRenderer=detail_renderer, pinned="right")
-    gb.configure_column("Sledováno", header_name="🔍 Sledovat", editable=je_editor,
-                        width=105, cellDataType="boolean")
-    gb.configure_column("ID", editable=False, width=75)
-    gb.configure_column("Vytvořil", editable=False, width=115)
-    gb.configure_column("Upravil", editable=False, width=115)
-    gb.configure_column("Datum", editable=je_editor, width=120)
-    gb.configure_column("Lokomotiva", editable=je_editor, width=120)
-    gb.configure_column("Popis závady", editable=je_editor, width=330, wrapText=True, autoHeight=True)
-    gb.configure_column("Poznámka", editable=je_editor, width=220, wrapText=True, autoHeight=True)
-    gb.configure_column("Fotka", editable=je_editor, width=130)
-    gb.configure_column("Kategorie", editable=je_editor, width=160)
-    gb.configure_selection(selection_mode="single", use_checkbox=False)
-    gb.configure_grid_options(domLayout="normal", rowHeight=42, suppressRowClickSelection=True)
+                with st.expander("✏️ Upravit závadu", expanded=False):
+                    row_mask = edited_df["ID"] == mobile_row["ID"]
+                    row_idx = edited_df.index[row_mask][0]
+                    if je_editor:
+                        edited_df.at[row_idx, "Datum"] = st.text_input(
+                            "Datum", value=str(mobile_row.get("Datum", "")), key=f"mob_datum_{rid_key}"
+                        )
+                        edited_df.at[row_idx, "Lokomotiva"] = st.text_input(
+                            "Lokomotiva", value=loko, key=f"mob_loko_{rid_key}"
+                        )
+                        edited_df.at[row_idx, "Kategorie"] = st.selectbox(
+                            "Kategorie", options=list(dict.fromkeys([kat] + list(KATEGORIE_LIST))),
+                            index=0, key=f"mob_kat_{rid_key}"
+                        )
+                        edited_df.at[row_idx, "Popis závady"] = st.text_area(
+                            "Popis závady", value=popis, key=f"mob_popis_{rid_key}", height=110
+                        )
+                        edited_df.at[row_idx, "Poznámka"] = st.text_area(
+                            "Poznámka", value=str(mobile_row.get("Poznámka", "") or ""),
+                            key=f"mob_poznamka_{rid_key}", height=85
+                        )
+                        edited_df.at[row_idx, "Fotka"] = st.text_input(
+                            "Odkaz na fotografii / video", value=str(mobile_row.get("Fotka", "") or ""),
+                            key=f"mob_fotka_{rid_key}"
+                        )
+                        edited_df.at[row_idx, "Sledováno"] = st.checkbox(
+                            "🔍 Sledovat závadu", value=bool(mobile_row.get("Sledováno", False)),
+                            key=f"mob_sled_{rid_key}"
+                        )
+                    else:
+                        st.info("Pro úpravu této závady je potřeba role Editor nebo Admin.")
+                        st.write(f"**Popis:** {popis}")
+                        st.write(f"**Poznámka:** {mobile_row.get('Poznámka', '')}")
+                        st.write(f"**Fotka / video:** {mobile_row.get('Fotka', '')}")
 
-    grid_response = AgGrid(
-        tabulka_ag,
-        gridOptions=gb.build(),
-        height=500,
-        width="100%",
-        data_return_mode=DataReturnMode.AS_INPUT,
-        update_mode=GridUpdateMode.VALUE_CHANGED | GridUpdateMode.SELECTION_CHANGED,
-        allow_unsafe_jscode=True,
-        fit_columns_on_grid_load=False,
-        key="aggrid_zavad",
-        reload_data=False,
-    )
-
-    edited_df = grid_response["data"]
-    vybrane_radky = grid_response.get("selected_rows")
-    if isinstance(vybrane_radky, pd.DataFrame):
-        vybrane_radky = vybrane_radky.to_dict("records")
-    if vybrane_radky is not None and len(vybrane_radky) > 0:
-        vybrany_detail_id = vybrane_radky[0].get("ID")
-        if pd.notna(vybrany_detail_id):
-            vybrany_detail_id = int(vybrany_detail_id)
-            if st.session_state.get("detail_zobrazeny_id") != vybrany_detail_id:
-                st.session_state["detail_zavady_id"] = vybrany_detail_id
+        # Sloupec Detail je pouze prezentační a nesmí vstoupit do ukládání.
+        edited_df = edited_df.drop(columns=["Detail"], errors="ignore")
     else:
-        st.session_state["detail_zobrazeny_id"] = None
+        detail_renderer = JsCode("""
+            class DetailButtonRenderer {
+                init(params) {
+                    this.eGui = document.createElement('span');
+                    this.eGui.innerText = 'Detail';
+                    this.eGui.style.color = '#2563eb';
+                    this.eGui.style.textDecoration = 'underline';
+                    this.eGui.style.cursor = 'pointer';
+                    this.eGui.style.fontWeight = '600';
+                    this.eGui.title = 'Otevřít detail závady';
+                    this.eGui.addEventListener('click', (event) => {
+                        event.stopPropagation();
+                        params.node.setSelected(!params.node.isSelected(), true);
+                    });
+                }
+                getGui() { return this.eGui; }
+            }
+        """)
+
+        gb = GridOptionsBuilder.from_dataframe(tabulka_ag)
+        gb.configure_default_column(resizable=True, sortable=True, filter=True)
+        gb.configure_column("Detail", header_name="Detail", editable=False,
+                            sortable=False, filter=False, width=95,
+                            cellRenderer=detail_renderer, pinned="right")
+        gb.configure_column("Sledováno", header_name="🔍 Sledovat", editable=je_editor,
+                            width=105, cellDataType="boolean")
+        gb.configure_column("ID", editable=False, width=75)
+        gb.configure_column("Vytvořil", editable=False, width=115)
+        gb.configure_column("Upravil", editable=False, width=115)
+        gb.configure_column("Datum", editable=je_editor, width=120)
+        gb.configure_column("Lokomotiva", editable=je_editor, width=120)
+        gb.configure_column("Popis závady", editable=je_editor, width=330, wrapText=True, autoHeight=True)
+        gb.configure_column("Poznámka", editable=je_editor, width=220, wrapText=True, autoHeight=True)
+        gb.configure_column("Fotka", editable=je_editor, width=130)
+        gb.configure_column("Kategorie", editable=je_editor, width=160)
+        gb.configure_selection(selection_mode="single", use_checkbox=False)
+        gb.configure_grid_options(domLayout="normal", rowHeight=42, suppressRowClickSelection=True)
+
+        grid_response = AgGrid(
+            tabulka_ag,
+            gridOptions=gb.build(),
+            height=500,
+            width="100%",
+            data_return_mode=DataReturnMode.AS_INPUT,
+            update_mode=GridUpdateMode.VALUE_CHANGED | GridUpdateMode.SELECTION_CHANGED,
+            allow_unsafe_jscode=True,
+            fit_columns_on_grid_load=False,
+            key="aggrid_zavad",
+            reload_data=False,
+        )
+        edited_df = grid_response["data"].drop(columns=["Detail"], errors="ignore")
+        vybrane_radky = grid_response.get("selected_rows")
+        if isinstance(vybrane_radky, pd.DataFrame):
+            vybrane_radky = vybrane_radky.to_dict("records")
+        if vybrane_radky is not None and len(vybrane_radky) > 0:
+            vybrany_detail_id = vybrane_radky[0].get("ID")
+            if pd.notna(vybrany_detail_id):
+                vybrany_detail_id = int(vybrany_detail_id)
+                if st.session_state.get("detail_zobrazeny_id") != vybrany_detail_id:
+                    st.session_state["detail_zavady_id"] = vybrany_detail_id
+        else:
+            st.session_state["detail_zobrazeny_id"] = None
 
     # Modální okno s úplným detailem vybrané závady.
     @st.dialog("📋 Detail závady", width="large")
@@ -836,6 +901,10 @@ with tab_prehled:
 
                     stara_loko = normalizuj(df.loc[i, "Lokomotiva"])
                     nova_loko = normalizuj(formatuj_lokomotivu(row.get("Lokomotiva")))
+                    stara_datum = normalizuj(df.loc[i, "Datum"])
+                    nova_datum = normalizuj(row.get("Datum"))
+                    stara_fotka = normalizuj(df.loc[i, "Fotka"])
+                    nova_fotka = normalizuj(row.get("Fotka"))
 
                     # 📌 Bezpečné zjištění staré a nové sledovanosti
                     stara_sledovanost = bool(df.loc[i, "Sledováno"]) if "Sledováno" in df.columns and pd.notna(df.loc[i, "Sledováno"]) else False
@@ -850,7 +919,9 @@ with tab_prehled:
                         stara_poznamka != nova_poznamka or
                         stara_kat != nova_kat or
                         stara_loko != nova_loko or
-                        stara_sledovanost != nova_sledovanost  # 📌 TOTO TADY CHYBĚLO!
+                        stara_datum != nova_datum or
+                        stara_fotka != nova_fotka or
+                        stara_sledovanost != nova_sledovanost
                     )
 
                     # Zápis proběhne POUZE a JENOM při skutečné změně
