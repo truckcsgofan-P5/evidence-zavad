@@ -170,7 +170,14 @@ def ziskej_info_hlavicka():
 
 
 # --- GEMINI AI POMOCNÉ FUNKCE ---
-def získej_gemini_klient():
+GEMINI_MODELY = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-2.5-flash",
+]
+
+
+def ziskej_gemini_klient():
     api_key = st.secrets.get("GEMINI_API_KEY")
     if not api_key:
         st.error("❌ V `secrets.toml` chybí `GEMINI_API_KEY`!")
@@ -178,11 +185,33 @@ def získej_gemini_klient():
     return genai.Client(api_key=api_key)
 
 
-def analyzuj_zavadu_gemini(popis_raw):
-    client = získej_gemini_klient()
+def volej_gemini_s_fallbackem(contents, config=None, pokusy_na_model=2):
+    client = ziskej_gemini_klient()
     if not client:
-        return None
+        return None, "Není k dispozici API klíč."
 
+    posledni_chyba = None
+    for model_name in GEMINI_MODELY:
+        for pokus in range(pokusy_na_model):
+            try:
+                response = client.models.generate_content(
+                    model=model_name,
+                    contents=contents,
+                    config=config,
+                )
+                return response, None
+            except Exception as e:
+                posledni_chyba = e
+                text_chyby = str(e)
+                if any(kod in text_chyby for kod in ("503", "UNAVAILABLE", "429", "RESOURCE_EXHAUSTED")):
+                    time.sleep(1.5 * (pokus + 1))
+                    continue
+                break
+
+    return None, f"Chyba při zpracování dotazu: {posledni_chyba}"
+
+
+def analyzuj_zavadu_gemini(popis_raw):
     prompt = f"""
     Jsi expert na železniční kolejová vozidla a údržbu lokomotiv.
     Uživatel zadal následující neformální popis závady: "{popis_raw}"
@@ -193,27 +222,26 @@ def analyzuj_zavadu_gemini(popis_raw):
 
     Vrať odpověď výhradně jako platný JSON objekt s klíči "kategorie" a "upraveny_popis".
     """
+    response, err = volej_gemini_s_fallbackem(
+        contents=prompt,
+        config=types.GenerateContentConfig(response_mime_type="application/json"),
+    )
+    if err:
+        st.error(err)
+        return None
 
     try:
-        response = client.models.generate_content(
-            model="gemini-3.6-flash",
-            contents=prompt,
-            config=types.GenerateContentConfig(
-                response_mime_type="application/json"
-            ),
-        )
         return json.loads(response.text)
     except Exception as e:
-        st.error(f"Chyba při komunikaci s Gemini API: {e}")
+        st.error(f"Chyba při čtení JSON odpovědi z Gemini: {e}")
         return None
 
 
 def dotaz_na_gemini(dotaz, df):
-    client = získej_gemini_klient()
-    if not client:
-        return "Není k dispozici API klíč."
+    sloupce = [c for c in ["ID", "Datum", "Lokomotiva", "Kategorie", "Popis závady", "Poznámka", "Sledováno"] if c in df.columns]
+    df_pro_ai = df[sloupce].tail(150) if sloupce else df.tail(150)
+    csv_data = df_pro_ai.to_csv(index=False)
 
-    csv_data = df.to_csv(index=False)
     prompt = f"""
     Jsi inteligentní asistent správce lokomotivního parku.
     Zde jsou aktuální data o závadách ve formátu CSV:
@@ -223,14 +251,11 @@ def dotaz_na_gemini(dotaz, df):
     Odpověz věcně, přesně a přehledně v češtině na dotaz uživatele:
     "{dotaz}"
     """
+    response, err = volej_gemini_s_fallbackem(contents=prompt)
+    if err:
+        return err
+    return response.text
 
-    try:
-        response = client.models.generate_content(
-            model="gemini-3.6-flash", contents=prompt
-        )
-        return response.text
-    except Exception as e:
-        return f"Chyba při zpracování dotazu: {e}"
 
 
 # --- INICIALIZACE COOKIES PRO ZAPAMATOVÁNÍ ---
@@ -512,7 +537,7 @@ if role_user == "SAdmin":
     # st.success("👑 Vítejte v režimu Super Admin") # Volitelné: jen aby věděl, že má speciální práva
     
     # VARIANTA 1: Streamlit Multipage (pokud máte stránku ve složce 'pages')
-    st.page_link("https://prohlidky.streamlit.app", label="Přehled VZ a Radiostanice", icon="📋")
+    st.page_link("https://prohlidky.vercel.app", label="Přehled VZ a Radiostanice", icon="📋")
     
     # VARIANTA 2: Pokud je to odkaz na externí web nebo jinou URL
     # st.markdown("[Přejít na portál SAdmin](https://vasedomena.cz/sadmin)")
